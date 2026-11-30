@@ -13144,7 +13144,9 @@ function fixedPricingRows(options,regularPrices,githubPrices,enabled){
  }
  return rows.join('')||'<p class="smallnote">색상·사이즈를 먼저 입력하고 적용해 주세요.</p>';
 }
-function fixedWholesaleColorRows(options,existingCosts,enabled){
+function fixedWholesaleColorRows(options,existingCosts,enabled,bySize=false){
+ if(bySize){const sizes=[...new Set(Object.values(options||{}).flat())];return sizes.map(size=>{const vals=Object.entries(options||{}).filter(([color,ss])=>ss.includes(size)).map(([color])=>existingCosts?.[color]?.[size]);const cost=vals.length&&vals.every(v=>Number.isInteger(v)&&v===vals[0])?vals[0]:'';return '<label class="fixed-price-row fixed-wholesale-row"><span>'+esc(size)+'</span><input type="number" min="1" max="100000000" step="1" inputmode="numeric" data-color-wholesale="'+esc(size)+'" value="'+cost+'" placeholder="도매가" '+(enabled?'required':'disabled')+'><span class="smallnote" data-color-wholesale-preview></span></label>';}).join('')||'<p>사이즈 옵션을 먼저 등록해 주세요.</p>';}
+
  const rows=[];
  for(const [color,sizes] of Object.entries(options||{})){
   const values=(sizes||[]).map(size=>existingCosts?.[color]?.[size]).filter(v=>Number.isInteger(v)&&v>=0);
@@ -13169,19 +13171,21 @@ function updateColorWholesalePreviews(form){
 function fixedOptionPriceEditor(product){
  const fixed=product?.pricing_mode==='fixed_options';
  const auto=!!product?.option_cost_based&&fixed;
- const mode=auto?'wholesale_options':fixed?'fixed_options':'estimated';
  const existing=state.productPrivate?.[product?.id]?.option_wholesale_prices||{};
+ const bySize=Object.values(existing).some(v=>new Set(Object.values(v)).size>1);
+ const mode=auto?(bySize?'wholesale_sizes':'wholesale_options'):fixed?'fixed_options':'estimated';
  return '<section class="fixed-option-pricing" data-fixed-option-pricing>'+
   '<label class="label">판매가 설정 방식<select name="pricing_mode" data-pricing-mode>'+
   '<option value="estimated" '+(mode==='estimated'?'selected':'')+'>기존 방식 · 단일 도매가 자동 계산</option>'+
   '<option value="wholesale_options" '+(mode==='wholesale_options'?'selected':'')+'>색상별 도매가 입력 · 판매가 자동 계산</option>'+
+  '<option value="wholesale_sizes" '+(mode==='wholesale_sizes'?'selected':'')+'>사이즈별 도매가 입력 · 판매가 자동 계산</option>'+
   '<option value="fixed_options" '+(mode==='fixed_options'?'selected':'')+'>직접 설정 · 옵션별 판매가 입력</option>'+
   '</select></label>'+
   '<div class="fixed-price-panel '+(fixed?'':'hidden')+'" data-fixed-option-panel>'+
   '<div class="'+(auto?'':'hidden')+'" data-fixed-wholesale-panel>'+
   '<div class="fixed-price-heading"><strong>색상별 도매가 (원)</strong><span>XS·S·M 등 같은 색상은 동일 가격</span></div>'+
   '<p class="smallnote">색상마다 도매가 한 번만 입력하세요. 일반 판매가 ×1.46 (100원 올림), 깃허브 ×1.26 (100원 올림)으로 계산됩니다.</p>'+
-  '<div class="fixed-price-rows" data-fixed-wholesale-rows>'+fixedWholesaleColorRows(product?.options,existing,auto)+'</div>'+
+  '<div class="fixed-price-rows" data-fixed-wholesale-rows>'+fixedWholesaleColorRows(product?.options,existing,auto,bySize)+'</div>'+
   '</div>'+
   '<div class="'+(fixed&&!auto?'':'hidden')+'" data-fixed-manual-panel>'+
   '<div class="fixed-price-heading"><strong>옵션별 판매가 직접 입력</strong><span>일반 / 깃허브 각각</span></div>'+
@@ -13192,7 +13196,7 @@ function fixedOptionPriceEditor(product){
 function syncFixedOptionEditor(form){
  if(!form||!['product-form','approve-form'].includes(form.id))return;
  const mode=form.querySelector('[data-pricing-mode]')?.value||'estimated';
- const auto=mode==='wholesale_options',manual=mode==='fixed_options',fixed=auto||manual;
+ const bySize=mode==='wholesale_sizes',auto=bySize||mode==='wholesale_options',manual=mode==='fixed_options',fixed=auto||manual;
  const pane=form.querySelector('[data-fixed-option-panel]'),grid=form.querySelector('[data-fixed-option-rows]');
  const wholesaleGrid=form.querySelector('[data-fixed-wholesale-rows]');
  if(!pane||!grid||!wholesaleGrid)return;
@@ -13219,22 +13223,25 @@ function syncFixedOptionEditor(form){
  }
  const wholesaleMap=Object.create(null);
  for(const [color,sizes] of Object.entries(options)){
-  wholesaleMap[color]=Object.fromEntries(sizes.map(size=>[size,wholesale[color]]));
+  wholesaleMap[color]=Object.fromEntries(sizes.map(size=>[size,wholesale[bySize?size:color]]));
  }
- wholesaleGrid.innerHTML=fixedWholesaleColorRows(options,wholesaleMap,auto);
+ wholesaleGrid.innerHTML=fixedWholesaleColorRows(options,wholesaleMap,auto,bySize);
+ const heading=wholesaleGrid.parentElement.querySelector('.fixed-price-heading');if(heading)heading.innerHTML=bySize?'<strong>사이즈별 도매가 (원)</strong><span>같은 사이즈는 모든 색상 동일 가격</span>':'<strong>색상별 도매가 (원)</strong><span>같은 색상은 동일 가격</span>';const hint=wholesaleGrid.parentElement.querySelector('p.smallnote');if(hint)hint.textContent=(bySize?'사이즈':'색상')+'마다 도매가를 입력하세요. 일반 ×1.46 / 깃허브 ×1.26 (100원 올림)';
  grid.innerHTML=fixedPricingRows(options,regular,github,manual);
  updateColorWholesalePreviews(form);
 }
 function parseFixedProductPricing(form,options){
  const mode=form?.querySelector('[data-pricing-mode]')?.value||'estimated';
  if(mode==='estimated')return {pricing_mode:'estimated',option_prices:{},github_option_prices:{},option_cost_based:false};
- if(!['fixed_options','wholesale_options'].includes(mode))throw Error('판매가 방식이 올바르지 않아요.');
+ if(!['fixed_options','wholesale_options','wholesale_sizes'].includes(mode))throw Error('판매가 방식이 올바르지 않아요.');
  syncFixedOptionEditor(form);
  const regular=Object.create(null),github=Object.create(null);
  const costs=Object.create(null);
  for(const [color,sizes] of Object.entries(options||{})){
   regular[color]=Object.create(null);github[color]=Object.create(null);
-  if(mode==='wholesale_options'){
+  if(mode==='wholesale_sizes'){
+   costs[color]=Object.create(null);for(const size of sizes){const field=[...form.querySelectorAll('[data-color-wholesale]')].find(x=>x.dataset.colorWholesale===size);const raw=String(field?.value||'').trim(),cost=Number(raw);if(!/^[1-9][0-9]{0,8}$/.test(raw)||cost>100000000)throw Error(size+' 사이즈 도매가를 입력해 주세요.');const r=Math.ceil(cost*1.46/100)*100,g=Math.ceil(cost*1.26/100)*100;if(r>100000000||g>100000000)throw Error('판매가 허용 범위 초과');costs[color][size]=cost;regular[color][size]=r;github[color][size]=g;}
+  }else if(mode==='wholesale_options'){
    const field=[...form.querySelectorAll('[data-color-wholesale]')].find(x=>x.dataset.colorWholesale===color);
    const raw=String(field?.value||'').trim(),cost=Number(raw);
    if(!/^[1-9][0-9]{0,8}$/.test(raw)||cost>100000000)
@@ -13255,8 +13262,8 @@ function parseFixedProductPricing(form,options){
    }
   }
  }
- return {pricing_mode:'fixed_options',option_prices:regular,github_option_prices:github,option_cost_based:mode==='wholesale_options',
-  ...(mode==='wholesale_options'?{_private_costs:costs}:{})};
+ return {pricing_mode:'fixed_options',option_prices:regular,github_option_prices:github,option_cost_based:mode!=='fixed_options',
+  ...(mode!=='fixed_options'?{_private_costs:costs}:{})};
 }
 async function saveOptionWholesaleCosts(productId,costs){
  const ok=await rpc('gq_admin_save_option_wholesale_prices_v118',{p_product_id:productId,p_prices:costs},true);

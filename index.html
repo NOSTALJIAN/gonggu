@@ -5868,11 +5868,12 @@ function defaultPrivateSupplier(base){
  if(!key||!state.productPrivateReady)return '';
  const ids=new Set(state.stores.filter(s=>String(s.name||'').trim().toLowerCase()===key).map(s=>s.id));
  const names=[...new Set(state.products.filter(p=>ids.has(p.store_id)).map(p=>state.productPrivate[p.id]).filter(m=>m&&m.source_type!=='1688').map(m=>String(m.supplier_name||'').trim()).filter(Boolean))];
- return names.length===1?names[0]:'';
+ const overrides=names.filter(n=>n.toLowerCase()!==key);return overrides.length===1?overrides[0]:names.length===1?names[0]:'';
 }
 function privateSupplierFields(existingId){
  const base=privateSupplierStoreName(existingId);
- const previous=String(state.productPrivate[existingId]?.supplier_name||defaultPrivateSupplier(base)||'').trim();
+ const saved=String(state.productPrivate[existingId]?.supplier_name||'').trim();
+ const previous=(saved&&saved.toLowerCase()!==base.toLowerCase())?saved:(defaultPrivateSupplier(base)||saved);
  const other=!!previous&&(!base||previous.toLocaleLowerCase('ko-KR')!==base.toLocaleLowerCase('ko-KR'));
  return `<div class="private-supplier-choice">
   <label class="stageradio private-supplier-toggle"><input type="checkbox" name="private_supplier_override" data-private-supplier-override ${other?'checked':''}> 다른 거래처</label>
@@ -5887,7 +5888,12 @@ function updatePrivateSupplierForm(form){
  const checkbox=form.querySelector('[data-private-supplier-override]');
  const row=form.querySelector('[data-private-supplier-row]');
  const field=form.querySelector('[name="private_supplier"]');
- if(checkbox&&row&&field){row.hidden=!checkbox.checked;field.disabled=!checkbox.checked;field.required=checkbox.checked;}
+ if(checkbox&&row&&field){
+ const selected=form.querySelector('[name="store"]')?.value||'';
+ const base=state.stores.find(s=>s.id===selected)?.name||(selected==='__new_store__'?form.querySelector('[name="new_store_name"]')?.value:selected)||'';
+ if(checkbox.checked&&!field.value.trim()){const supplier=defaultPrivateSupplier(base);if(supplier&&supplier.toLowerCase()!==String(base).trim().toLowerCase())field.value=supplier;}
+ row.hidden=!checkbox.checked;field.disabled=!checkbox.checked;field.required=checkbox.checked;
+ }
 }
 function updatePrivateSourcingForm(form){
  if(!form)return;

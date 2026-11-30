@@ -5863,9 +5863,16 @@ function privateSupplierStoreName(existingId){
  }
  return '';
 }
+function defaultPrivateSupplier(base){
+ const key=String(base||'').trim().toLowerCase();
+ if(!key||!state.productPrivateReady)return '';
+ const ids=new Set(state.stores.filter(s=>String(s.name||'').trim().toLowerCase()===key).map(s=>s.id));
+ const names=[...new Set(state.products.filter(p=>ids.has(p.store_id)).map(p=>state.productPrivate[p.id]).filter(m=>m&&m.source_type!=='1688').map(m=>String(m.supplier_name||'').trim()).filter(Boolean))];
+ return names.length===1?names[0]:'';
+}
 function privateSupplierFields(existingId){
  const base=privateSupplierStoreName(existingId);
- const previous=String(state.productPrivate[existingId]?.supplier_name||'').trim();
+ const previous=String(state.productPrivate[existingId]?.supplier_name||defaultPrivateSupplier(base)||'').trim();
  const other=!!previous&&(!base||previous.toLocaleLowerCase('ko-KR')!==base.toLocaleLowerCase('ko-KR'));
  return `<div class="private-supplier-choice">
   <label class="stageradio private-supplier-toggle"><input type="checkbox" name="private_supplier_override" data-private-supplier-override ${other?'checked':''}> 다른 거래처</label>
@@ -16220,7 +16227,7 @@ if(x.matches?.('[data-suggest-unknown-store]')){
 }
 if(x.matches?.('[data-private-supplier-override]')){updatePrivateSupplierForm(x.closest('form'));return;}
 if(x.matches?.('[data-private-source]')){updatePrivateSourcingForm(x.closest('form'));return;}
-if(x.matches?.('[data-store-defaults]')){const form=x.closest('form');syncProductNewStoreField(form);loadStoreSizesIntoForm(form);updatePrivateSupplierForm(form);return;}
+if(x.matches?.('[data-store-defaults]')){const form=x.closest('form');syncProductNewStoreField(form);loadStoreSizesIntoForm(form);const base=state.stores.find(s=>s.id===x.value)?.name||'';const supplier=defaultPrivateSupplier(base);const cb=form.querySelector('[data-private-supplier-override]'),field=form.querySelector('[name="private_supplier"]');if(cb&&field){cb.checked=!!supplier&&supplier.toLowerCase()!==base.toLowerCase();field.value=cb.checked?supplier:'';}updatePrivateSupplierForm(form);return;}
 if(x.matches?.('#bulk-supplier-shipping-form [name="existing_mode"]')){
  updateSupplierBulkPreview();return;
 }
